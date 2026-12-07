@@ -150,6 +150,7 @@ class ContratoAgua(DataUpdateCoordinator):
         )
         self._mode = MODE_STARTUP
         self._retry_unsub = None
+        self._offset: float | None = None  # meter reading minus statistics sum
         entry.async_on_unload(self._cancel_retry)
 
         super().__init__(
@@ -259,12 +260,15 @@ class ContratoAgua(DataUpdateCoordinator):
         return {CONF_VALUE: latest_value, CONF_STATE: latest_time}
 
     async def _async_last_statistic(self) -> datetime | None:
+        """Start of the newest stored hour; also learns the reading-to-sum offset."""
         result = await get_instance(self.hass).async_add_executor_job(
-            get_last_statistics, self.hass, 1, self.statistic_id, True, {"sum"}
+            get_last_statistics, self.hass, 1, self.statistic_id, True, {"sum", "state"}
         )
         rows = result.get(self.statistic_id)
         if not rows:
             return None
+        if rows[0].get("state") is not None and rows[0].get("sum") is not None:
+            self._offset = round(rows[0]["state"] - rows[0]["sum"], 4)
         return dt_util.utc_from_timestamp(rows[0]["start"])
 
     async def _async_import_history(self, since: datetime, until: datetime) -> None:
@@ -295,9 +299,15 @@ class ContratoAgua(DataUpdateCoordinator):
             unit_class=VolumeConverter.UNIT_CLASS,
             unit_of_measurement=UnitOfVolume.CUBIC_METERS,
         )
-        # The meter reading itself is the running total, so it is the sum.
+        # The state is the meter reading. The sum starts at 0 with the first
+        # imported reading: a sum equal to the reading would make the first
+        # period's change the whole meter total (hundreds of m³ in one hour).
+        if self._offset is None:
+            self._offset = round(points[0][1], 4)
         stats = [
-            StatisticData(start=when, state=round(value, 4), sum=round(value, 4))
+            StatisticData(
+                start=when, state=round(value, 4), sum=round(value - self._offset, 4)
+            )
             for when, value in points
         ]
         async_add_external_statistics(self.hass, metadata, stats)
@@ -306,6 +316,7 @@ class ContratoAgua(DataUpdateCoordinator):
         """Re-import history on request (service call); may log in."""
         token = await self._async_token(force=True)
         self._api.set_token(token)
+        await self._async_last_statistic()  # keep the existing sum baseline
         now = dt_util.now()
         await self._async_import_history(now - timedelta(days=days), now)
 
