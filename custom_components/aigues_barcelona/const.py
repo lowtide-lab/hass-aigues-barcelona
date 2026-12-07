@@ -11,6 +11,7 @@ CONF_MINTER_URL = "minter_url"
 CONF_VALUE = "value"
 
 ATTR_LAST_MEASURE = "Last measure"
+ATTR_LAST_POLL = "Last poll"
 
 # One poll a day at a fixed local time. The readings arrive one to four days
 # late, so asking more often tells you nothing new, and every poll that finds the

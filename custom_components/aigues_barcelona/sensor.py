@@ -43,6 +43,7 @@ from .browserless import ChallengeUnsolved
 from .browserless import ServiceUnavailable
 from .const import API_ERROR_TOKEN_REVOKED
 from .const import ATTR_LAST_MEASURE
+from .const import ATTR_LAST_POLL
 from .const import CONF_CONTRACT
 from .const import CONF_VALUE
 from .const import DOMAIN
@@ -247,6 +248,7 @@ class ContratoAgua(DataUpdateCoordinator):
         latest_time, latest_value = points[-1]
         self._data[CONF_VALUE] = latest_value
         self._data[CONF_STATE] = latest_time.isoformat()
+        self._data[ATTR_LAST_POLL] = now.isoformat()
         _LOGGER.info(
             "%s: %s readings, latest %s m³ at %s",
             self.contract,
@@ -330,6 +332,7 @@ class ContadorAgua(CoordinatorEntity[ContratoAgua], RestoreSensor):
         self._attr_native_unit_of_measurement = UnitOfVolume.CUBIC_METERS
         self._restored_value = None
         self._restored_measure = None
+        self._restored_poll = None
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -337,6 +340,7 @@ class ContadorAgua(CoordinatorEntity[ContratoAgua], RestoreSensor):
             self._restored_value = last.native_value
         if (state := await self.async_get_last_state()) is not None:
             self._restored_measure = state.attributes.get(ATTR_LAST_MEASURE)
+            self._restored_poll = state.attributes.get(ATTR_LAST_POLL)
 
     @property
     def available(self) -> bool:
@@ -358,5 +362,11 @@ class ContadorAgua(CoordinatorEntity[ContratoAgua], RestoreSensor):
         return None
 
     @property
+    def last_poll(self):
+        """When readings were last fetched successfully (for staleness alerts)."""
+        value = self.coordinator._data.get(ATTR_LAST_POLL) or self._restored_poll
+        return _parse_time(str(value)) if value else None
+
+    @property
     def extra_state_attributes(self):
-        return {ATTR_LAST_MEASURE: self.last_measurement}
+        return {ATTR_LAST_MEASURE: self.last_measurement, ATTR_LAST_POLL: self.last_poll}
