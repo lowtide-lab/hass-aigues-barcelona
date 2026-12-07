@@ -24,6 +24,29 @@ de tu IP, que es la que el sitio está acostumbrado a ver.
 
 Si dejas la clave vacía, todo funciona como antes y se te pedirá el token a mano.
 
+### Sin servicios externos: generador local (fork lowtide-lab)
+
+Este fork añade una tercera opción: un **generador de reCAPTCHA en tu propia red**
+(`minter_url`, por ejemplo `http://192.168.1.65:8096`). Es un contenedor con Chromium
+real que pinta el widget invisible en el dominio de Aigües y, si Google pide reto, lo
+resuelve por audio con [faster-whisper](https://github.com/SYSTRAN/faster-whisper) en
+local. Solo responde `POST /token` con `{"token": "..."}`; el login sigue haciéndolo Home
+Assistant, así que las credenciales tampoco salen de casa.
+
+Otros cambios del fork:
+
+- Consulta **una vez al día a las 06:15**, con un único reintento seis horas después si
+  falla. Los reinicios no gastan logins: el último login y la espera tras un fallo se
+  guardan en disco (`.storage/aigues_barcelona.auth`), y fuera de la consulta diaria no
+  se vuelve a iniciar sesión hasta pasadas 20 horas.
+- El histórico horario va a una estadística externa,
+  `aigues_barcelona:contador_<contrato>`, que es la que hay que elegir en el panel de
+  Energía. La original escribía la lectura del contador como `sum` bajo el id del propio
+  sensor, que el recorder también compila, y de ahí los saltos a 0. Las lecturas a 0 que
+  a veces devuelve la web se descartan. En el primer arranque se importa el último año.
+- Compatible con Home Assistant 2026.12 (`mean_type` y `unit_class` en los metadatos).
+- Si la web rechaza la contraseña, la reautenticación pide la contraseña, no un token.
+
 ### Lo que cuesta
 
 Browserless regala 1000 unidades al mes sin pedir tarjeta. Medido sobre el login real:

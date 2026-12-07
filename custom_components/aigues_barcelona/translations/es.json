@@ -2,13 +2,14 @@
   "config": {
     "abort": {
       "already_configured": "Abort: Account is already configured",
-      "invalid_auth": "Invalid credentials"
+      "invalid_auth": "Invalid credentials",
+      "reauth_successful": "Reautenticaci\u00f3n correcta"
     },
     "error": {
       "already_configured": "Error: Account is already configured",
       "invalid_auth": "Invalid credentials",
       "token_expired": "El Token OAuth ha caducado, por favor genera uno nuevo",
-      "captcha_service": "No se pudo usar el servicio de navegador: revisa la clave de API, o comprueba si te quedan unidades este mes.",
+      "captcha_service": "No se pudo usar el generador de reCAPTCHA ni el servicio de navegador: revisa la URL o la clave.",
       "captcha_unsolved": "Google puso un reto de im\u00e1genes y el servicio no lo resolvi\u00f3. Vuelve a intentarlo en unos minutos.",
       "too_soon": "Se ha intentado iniciar sesi\u00f3n hace muy poco. Espera un rato o reinicia Home Assistant."
     },
@@ -17,10 +18,11 @@
         "data": {
           "username": "Usuario (DNI/NIE)",
           "password": "Contrase\u00f1a",
+          "minter_url": "URL del generador local de reCAPTCHA (opcional, p. ej. http://192.168.1.65:8096)",
           "api_key": "Clave de API del servicio de navegador (opcional)"
         },
         "title": "Configurar integraci\u00f3n",
-        "description": "Con una clave, la integraci\u00f3n resuelve sola el captcha del login y renueva el token cuando caduca. Tus credenciales no salen de Home Assistant: el servicio remoto solo genera el captcha. Browserless regala 1000 unidades al mes; un login suele gastar 11 o 12, y hasta 14 si Google tarda en resolver el reto. Sin clave, tendr\u00e1s que pegar el token a mano."
+        "description": "Para iniciar sesi\u00f3n sin intervenci\u00f3n, indica la URL de un generador de reCAPTCHA en tu red (el contenedor aigues-minter) o una clave de API de Browserless. En ambos casos tus credenciales no salen de Home Assistant: el generador o Browserless solo producen el token del captcha. Los datos se descargan una vez al d\u00eda a las 06:15, con un reintento seis horas despu\u00e9s si falla. Sin ninguno de los dos, tendr\u00e1s que pegar el token a mano."
       },
       "token": {
         "data": {
@@ -31,10 +33,11 @@
       },
       "reauth_confirm": {
         "data": {
+          "password": "Contrase\u00f1a",
           "token": "OAuth Token"
         },
-        "title": "Relogin - Introduce el Token OAuth",
-        "description": "Debido a que Aig\u00fces de Barcelona utiliza Recaptcha para iniciar sesi\u00f3n, no se puede iniciar sesi\u00f3n autom\u00e1ticamente desde Home Assistant, as\u00ed que tienes que iniciar sesi\u00f3n desde la web, y proporcionar el token.\nCopia y pega el token aqu\u00ed (empieza por ey....)"
+        "title": "Volver a iniciar sesi\u00f3n",
+        "description": "La web rechaz\u00f3 la contrase\u00f1a guardada o el token caduc\u00f3. Vuelve a introducir la contrase\u00f1a (con un generador configurado) o pega un token nuevo (empieza por ey...)."
       }
     }
   }

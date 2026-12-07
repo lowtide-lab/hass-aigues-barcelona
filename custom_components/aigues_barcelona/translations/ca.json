@@ -2,13 +2,14 @@
   "config": {
     "abort": {
       "already_configured": "Abort: El compte ja ha estat configurat",
-      "invalid_auth": "Credencials incorrectes"
+      "invalid_auth": "Credencials incorrectes",
+      "reauth_successful": "Reautenticaci\u00f3 correcta"
     },
     "error": {
       "already_configured": "Error: El compte ja ha estat configurat",
       "invalid_auth": "Credencials incorrectes",
       "token_expired": "El Token OAuth ha caducat, si us plau genera'n un de nou.",
-      "captcha_service": "No s'ha pogut fer servir el servei de navegador: revisa la clau d'API, o comprova si et queden unitats aquest mes.",
+      "captcha_service": "No s'ha pogut fer servir el generador de reCAPTCHA ni el servei de navegador: revisa la URL o la clau.",
       "captcha_unsolved": "Google ha posat un repte d'imatges i el servei no l'ha resolt. Torna-ho a provar d'aqu\u00ed a uns minuts.",
       "too_soon": "S'ha intentat iniciar sessi\u00f3 fa molt poc. Espera una estona o reinicia Home Assistant."
     },
@@ -17,10 +18,11 @@
         "data": {
           "username": "Usuari (DNI/NIE)",
           "password": "Contrasenya",
+          "minter_url": "URL del generador local de reCAPTCHA (opcional, p. ex. http://192.168.1.65:8096)",
           "api_key": "Clau d'API del servei de navegador (opcional)"
         },
         "title": "Configurar integraci\u00f3",
-        "description": "Amb una clau, la integraci\u00f3 resol sola el captcha de l'inici de sessi\u00f3 i renova el token quan caduca. Les teves credencials no surten de Home Assistant: el servei remot nom\u00e9s genera el captcha. Browserless regala 1000 unitats al mes; un inici de sessi\u00f3 sol gastar-ne 11 o 12, i fins a 14 si Google triga a resoldre el repte. Sense clau, haur\u00e0s d'enganxar el token a m\u00e0."
+        "description": "Per iniciar sessi\u00f3 sense intervenci\u00f3, indica la URL d'un generador de reCAPTCHA a la teva xarxa (el contenidor aigues-minter) o una clau d'API de Browserless. En tots dos casos les teves credencials no surten de Home Assistant: el generador o Browserless nom\u00e9s produeixen el token del captcha. Les dades es descarreguen un cop al dia a les 06:15, amb un reintent sis hores despr\u00e9s si falla. Sense cap dels dos, haur\u00e0s d'enganxar el token a m\u00e0."
       },
       "token": {
         "data": {
@@ -31,10 +33,11 @@
       },
       "reauth_confirm": {
         "data": {
+          "password": "Contrasenya",
           "token": "OAuth Token"
         },
-        "title": "Relogin - Introdueix el Token OAuth",
-        "description": "Com que Aig\u00fces de Barcelona utilitza Recaptcha per a iniciar sessi\u00f3, no es pot iniciar sessi\u00f3 autom\u00e0ticament des de Home Assistant, aix\u00ed que has d'iniciar sessi\u00f3 des de la web, i proporcionar el token.\nCopia i enganxa el token aqu\u00ed (comen\u00e7a per ey....)"
+        "title": "Torna a iniciar sessi\u00f3",
+        "description": "El web ha rebutjat la contrasenya desada o el token ha caducat. Torna a introduir la contrasenya (amb un generador configurat) o enganxa un token nou (comen\u00e7a per ey...)."
       }
     }
   }

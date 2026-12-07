@@ -3,27 +3,30 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from typing import Any
 
 import homeassistant.helpers.config_validation as cv
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.const import CONF_PASSWORD
 from homeassistant.const import CONF_TOKEN
 from homeassistant.const import CONF_USERNAME
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResult
 from homeassistant.exceptions import HomeAssistantError
 
 from .api import AiguesApiClient
-from .auth import async_login
 from .auth import LoginFailed
 from .auth import TooSoon
+from .auth import async_login
+from .auth import can_log_in_unattended
 from .browserless import ChallengeUnsolved
 from .browserless import ServiceUnavailable
 from .const import API_ERROR_TOKEN_REVOKED
 from .const import CONF_API_KEY
 from .const import CONF_CONTRACT
+from .const import CONF_MINTER_URL
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -32,12 +35,15 @@ ACCOUNT_CONFIG_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_USERNAME): cv.string,
         vol.Required(CONF_PASSWORD): cv.string,
-        # Left empty, the token has to be pasted by hand every hour, which is
-        # how this integration worked before.
+        # A local reCAPTCHA minter (e.g. http://192.168.1.65:8096), or a
+        # Browserless key. With neither, the token has to be pasted by hand every
+        # hour, which is how this integration worked before.
+        vol.Optional(CONF_MINTER_URL): cv.string,
         vol.Optional(CONF_API_KEY): cv.string,
     }
 )
 TOKEN_SCHEMA = vol.Schema({vol.Required(CONF_TOKEN): cv.string})
+REAUTH_SCHEMA = vol.Schema({vol.Required(CONF_PASSWORD): cv.string})
 
 
 def redacted(data) -> dict:
@@ -46,7 +52,7 @@ def redacted(data) -> dict:
     These end up in the log at debug level, which is exactly what
     someone turns on before pasting the output into an issue.
     """
-    if not isinstance(data, dict):
+    if not isinstance(data, Mapping):
         return data
     secret = (CONF_PASSWORD, CONF_TOKEN, CONF_API_KEY)
     return {k: ("***" if k in secret and v else v) for k, v in data.items()}
@@ -86,14 +92,13 @@ async def validate_credentials(
     api = AiguesApiClient(username, password)
 
     if not token:
-        api_key = data.get(CONF_API_KEY)
-        if not api_key:
+        if not can_log_in_unattended(data):
             raise RecaptchaAppeared
         _LOGGER.info("Attempting to login")
         try:
-            token = await async_login(hass, api_key, username, password, force=True)
+            token = await async_login(hass, data, force=True)
         except ServiceUnavailable as err:
-            _LOGGER.warning("Browser service unavailable: %s", err)
+            _LOGGER.warning("reCAPTCHA service unavailable: %s", err)
             raise CaptchaServiceFailed(str(err)) from err
         except ChallengeUnsolved as err:
             _LOGGER.warning("Challenge not solved: %s", err)
@@ -115,7 +120,7 @@ async def validate_credentials(
         return {CONF_CONTRACT: available_contracts, CONF_TOKEN: token}
 
     except Exception:
-        _LOGGER.debug(f"Last data: {api.last_response}")
+        _LOGGER.debug("Contracts call failed, last response: %s", api.last_response)
         if not api.last_response:
             return False
 
@@ -136,81 +141,65 @@ async def validate_credentials(
 
 class AiguesBarcelonaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 2
-    stored_input = dict()
+
+    def __init__(self) -> None:
+        self.stored_input: dict[str, Any] = {}
 
     async def async_step_token(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Return to user step with stored input (previous user creds) and the
         current provided token."""
-        return await self.async_step_user({**self.stored_input, **user_input})
+        if self.source == config_entries.SOURCE_REAUTH:
+            return await self.async_step_reauth_confirm(user_input)
+        return await self.async_step_user({**self.stored_input, **(user_input or {})})
 
-    async def async_step_reauth(self, entry) -> FlowResult:
-        """Request OAuth Token again when expired."""
-        # get previous entity content back to flow
-        self.entry = entry
-        if hasattr(entry, "data"):
-            self.stored_input = entry.data
-        else:
-            self.stored_input = entry
-
-            # WHAT: for DataUpdateCoordinator, entry is not valid,
-            # as it contains only sensor data. Missing entry_id.
-            # This recovers the entry_id data.
-            if entry := self.hass.config_entries.async_get_entry(
-                self.context["entry_id"]
-            ):
-                self.entry = entry
-        return await self.async_step_reauth_confirm(None)
+    async def async_step_reauth(
+        self, entry_data: Mapping[str, Any]
+    ) -> ConfigFlowResult:
+        """The site refused the stored password, or no token can be had."""
+        self.stored_input = dict(entry_data)
+        return await self.async_step_reauth_confirm()
 
     async def async_step_reauth_confirm(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Return to user step with stored input (previous user creds) and the
-        current provided token."""
-
+    ) -> ConfigFlowResult:
+        """Ask for the password again (or, without a minter, for a token)."""
+        schema = (
+            REAUTH_SCHEMA if can_log_in_unattended(self.stored_input) else TOKEN_SCHEMA
+        )
         if not user_input:
-            return self.async_show_form(
-                step_id="reauth_confirm", data_schema=TOKEN_SCHEMA
-            )
+            return self.async_show_form(step_id="reauth_confirm", data_schema=schema)
 
         errors = {}
-        _LOGGER.debug(
-            "Current values on reauth_confirm: %s --> %s",
-            redacted(getattr(self.entry, "data", None)),
-            redacted(user_input),
-        )
-        user_input = {**self.stored_input, **user_input}
+        data = {**self.stored_input, **user_input}
+        if CONF_PASSWORD in user_input:
+            # A new password means a fresh login, not the stale stored token.
+            data.pop(CONF_TOKEN, None)
         try:
-            info = await validate_credentials(self.hass, user_input)
-            _LOGGER.debug(f"Result is {redacted(info)}")
-            if not info:  # invalid oauth token
+            info = await validate_credentials(self.hass, data)
+            if not info:
                 raise InvalidAuth
-
-            contracts = info[CONF_CONTRACT]
-            if contracts != self.stored_input.get(CONF_CONTRACT):
+            if info[CONF_CONTRACT] != self.stored_input.get(CONF_CONTRACT):
                 _LOGGER.error("Reauth failed, contract does not match stored one")
                 raise InvalidAuth
-
-            self.hass.config_entries.async_update_entry(self.entry, data=user_input)
-            self.hass.async_create_task(
-                self.hass.config_entries.async_reload(self.entry.entry_id)
+            return self.async_update_reload_and_abort(
+                self._get_reauth_entry(), data={**data, **info}
             )
-
-            return self.async_abort(reason="reauth_successful")
-
-        except InvalidUsername:
-            errors["base"] = "invalid_auth"
-        except InvalidAuth:
+        except CaptchaServiceFailed:
+            errors["base"] = "captcha_service"
+        except ChallengeLost:
+            errors["base"] = "captcha_unsolved"
+        except (InvalidUsername, InvalidAuth, TokenExpired, RecaptchaAppeared):
             errors["base"] = "invalid_auth"
 
         return self.async_show_form(
-            step_id="reauth_confirm", data_schema=TOKEN_SCHEMA, errors=errors
+            step_id="reauth_confirm", data_schema=schema, errors=errors
         )
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Handle configuration step from UI."""
         if user_input is None:
             return self.async_show_form(
@@ -220,15 +209,15 @@ class AiguesBarcelonaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors = {}
 
         try:
+            user_input = {k: v for k, v in user_input.items() if v not in ("", None)}
             self.stored_input = user_input
+            await self.async_set_unique_id(user_input[CONF_USERNAME])
+            self._abort_if_unique_id_configured()
             info = await validate_credentials(self.hass, user_input)
-            _LOGGER.debug(f"Result is {redacted(info)}")
+            _LOGGER.debug("Result is %s", redacted(info))
             if not info:
                 raise InvalidAuth
             contracts = info[CONF_CONTRACT]
-
-            await self.async_set_unique_id(user_input["username"])
-            self._abort_if_unique_id_configured()
         except NotImplementedError:
             errors["base"] = "not_implemented"
         except TokenExpired:
@@ -249,11 +238,9 @@ class AiguesBarcelonaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors["base"] = "invalid_auth"
         except InvalidAuth:
             errors["base"] = "invalid_auth"
-        except AlreadyConfigured:
-            errors["base"] = "already_configured"
         else:
             _LOGGER.debug(
-                f"Creating entity with {redacted(user_input)} and {contracts=}"
+                "Creating entry with %s and contracts=%s", redacted(user_input), contracts
             )
             nif_oculto = user_input[CONF_USERNAME][-3:][0:2]
 
@@ -266,13 +253,9 @@ class AiguesBarcelonaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
 
-class AlreadyConfigured(HomeAssistantError):
-    """Error to indicate integration is already configured."""
-
-
 class CaptchaServiceFailed(HomeAssistantError):
-    """Error to indicate the browser service was unreachable, would not take
-    the key, or has no units left this month."""
+    """Error to indicate the minter or browser service was unreachable, or
+    refused the request."""
 
 
 class ChallengeLost(HomeAssistantError):

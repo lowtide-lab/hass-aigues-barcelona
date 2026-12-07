@@ -2,13 +2,14 @@
   "config": {
     "abort": {
       "already_configured": "Abort: Account is already configured",
-      "invalid_auth": "Invalid credentials"
+      "invalid_auth": "Invalid credentials",
+      "reauth_successful": "Re-authentication successful"
     },
     "error": {
       "already_configured": "Error: Account is already configured",
       "invalid_auth": "Invalid credentials",
       "token_expired": "OAuth Token has expired, please issue a new one",
-      "captcha_service": "The browser service could not be used: check the API key, or whether any units are left this month.",
+      "captcha_service": "The reCAPTCHA minter or browser service could not be used: check the URL or key.",
       "captcha_unsolved": "Google put up an image challenge and the service did not solve it. Try again in a few minutes.",
       "too_soon": "A login was attempted very recently. Wait a while, or restart Home Assistant."
     },
@@ -17,10 +18,11 @@
         "data": {
           "username": "Username (DNI/NIE)",
           "password": "Password",
+          "minter_url": "Local reCAPTCHA minter URL (optional, e.g. http://192.168.1.65:8096)",
           "api_key": "Browser service API key (optional)"
         },
         "title": "Setup integration",
-        "description": "With a key, the integration solves the login captcha itself and renews the token when it expires. Your credentials never leave Home Assistant: the remote service only mints the captcha. Browserless gives 1000 free units a month; a login usually spends 11 or 12, and up to 14 when Google takes its time over the challenge. Without a key, you have to paste the token by hand."
+        "description": "To log in unattended, give either the URL of a reCAPTCHA minter on your network (the aigues-minter container) or a Browserless API key. Either way your credentials never leave Home Assistant: the minter or Browserless only produces the captcha token. Data is fetched once a day at 06:15, with one retry six hours later if that fails. Without either, you have to paste the token by hand."
       },
       "token": {
         "data": {
@@ -31,10 +33,11 @@
       },
       "reauth_confirm": {
         "data": {
+          "password": "Password",
           "token": "OAuth Token"
         },
-        "title": "Relogin - Provide user OAuth Token",
-        "description": "Since Aig\u00fces de Barcelona uses Recaptcha, you'll need to provide the Token manually.\nPlease paste the token string here (starts with ey....)"
+        "title": "Log in again",
+        "description": "The site refused the stored password or the token expired. Enter the password again (with a minter configured), or paste a new token (starts with ey...)."
       }
     }
   }
